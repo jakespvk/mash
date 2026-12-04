@@ -4,6 +4,7 @@ const Config = @import("config.zig").Config;
 const Ls = @import("ls.zig");
 const Cd = @import("cd.zig");
 const Type = @import("type.zig");
+const Context = @import("context.zig");
 
 const mash = @import("mash");
 
@@ -12,12 +13,17 @@ pub fn main(init: std.process.Init) !void {
     var stdout_writer: Io.File.Writer = .init(.stdout(), init.io, &stdout_buffer);
     const stdout = &stdout_writer.interface;
 
+    const default_dir = try std.Io.Dir.openDirAbsolute(init.io, "F:/", .{ .iterate = true, .access_sub_paths = true, .follow_symlinks = true });
+    var app_ctx: Context = try .init(init.io, default_dir);
+
     var stdin_buffer: [1024]u8 = undefined;
     var stdin_reader: Io.File.Reader = .init(.stdin(), init.io, &stdin_buffer);
     const stdin = &stdin_reader.interface;
 
     while (true) {
-        try stdout.print("{s}", .{Config.default_prompt});
+        var dir_path_name_buf: [1024]u8 = undefined;
+        const dir_path_name_size = try app_ctx.cwd.realPath(init.io, &dir_path_name_buf);
+        try stdout.print("{s} {s}", .{ Config.default_prompt, dir_path_name_buf[0..dir_path_name_size] });
         try stdout.flush();
         const input = try stdin.takeDelimiter('\n');
 
@@ -30,20 +36,14 @@ pub fn main(init: std.process.Init) !void {
         }
 
         if (std.mem.eql(u8, command.command, "ls")) {
-            const output = try Ls.ls(init.io, init.gpa, command.args, command.flags);
+            const output = try Ls.ls(init.io, init.gpa, &app_ctx, command.args, command.flags);
             try stdout.writeAll(output);
             try stdout.writeAll("\n");
         }
 
         if (std.mem.eql(u8, command.command, "cd")) {
-            try Cd.cd();
+            try Cd.cd(init.io, &app_ctx, command.args.?);
         }
-
-        // } else if (std.mem.startsWith(u8, input.?, "ls")) {
-        //     try stdout.print("{s}\n", .{try Ls.ls(init.io, init.gpa, null, "la")});
-        // } else {
-        //     try stdout.print("{s}", .{"here\n"});
-        // }
     }
 }
 
